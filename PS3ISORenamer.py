@@ -30,10 +30,18 @@ def init_args():
         "--zip-exe-path", type=str, help="File path to the 7-zip exe", default="7z"
     )
 
+    parser.add_argument("--dry", action="store_true", default=False)
+    parser.add_argument(
+        "--database",
+        type=str,
+        default=None,
+        help="Use the title ID database to get the game name; Download the title ID text file from: https://ps3.aldostools.org/titleid.html",
+    )
+
     return parser.parse_args()
 
 
-def process_iso(iso_path: str, zip_exe_path: str):
+def process_iso(iso_path: str, zip_exe_path: str, dry: bool, database_path: str = None):
     """Process a single ISO file"""
     logger.info(f"Processing ISO: {iso_path}")
 
@@ -82,9 +90,22 @@ def process_iso(iso_path: str, zip_exe_path: str):
     # Returns a string similar to "BLUS-30289"
     title_id = sfb_file.get_string(sfb_file.title)
 
-    short_name = re.sub(
-        r"\s+", " ", re.sub(r"\s*\([^)]*\)", "", os.path.basename(iso_path))
-    )
+    short_name = None
+    if database_path:
+
+        def get_name_from_database(title_id: str) -> str:
+            tid = title_id.replace("-", "")
+            with open(database_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    if line.startswith(f"{tid} "):
+                        return " ".join(line.split(" ")[1:]).strip()
+            raise Exception(f"Unknown title ID: {title_id}")
+
+        short_name = get_name_from_database(title_id)
+    else:
+        short_name = re.sub(
+            r"\s+", " ", re.sub(r"\s*\([^)]*\)", "", os.path.basename(iso_path))
+        )
 
     ntfs_safe = os.path.splitext(re.sub(r'[<>:"/\\|?*]', "", short_name).rstrip(". "))[
         0
@@ -97,7 +118,8 @@ def process_iso(iso_path: str, zip_exe_path: str):
         f"`{os.path.basename(iso_path)}` -> `{os.path.basename(new_path)}` // {new_path=}"
     )
 
-    os.rename(iso_path, new_path)
+    if not dry:
+        os.rename(iso_path, new_path)
 
 
 if __name__ == "__main__":
@@ -114,4 +136,5 @@ if __name__ == "__main__":
 
     for iso_file in tqdm(input_folder.glob("*.iso")):
         if not pattern.search(iso_file.name):
-            process_iso(iso_file, args.zip_exe_path)
+            process_iso(iso_file, args.zip_exe_path, args.dry, args.database)
+            break
